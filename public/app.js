@@ -1,5 +1,5 @@
 /*
- * Prime Spiral Visualizer
+ * Spiral of Primes
  *
  * Every spiral is drawn by the same "turtle" rule on a lattice:
  *   1. Start at the origin and walk straight for L steps (the core).
