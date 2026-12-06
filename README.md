@@ -38,14 +38,18 @@ Each number along the path gets a dot if it is prime.
 
 ## Running it
 
-It's three static files (`index.html`, `style.css`, `app.js`) with no
-dependencies or build step. Host them anywhere that serves static files
-(GitHub Pages, Netlify, Cloudflare Pages, any web server).
+Live at <https://spiralofprimes.com>.
 
-To run it locally, serve the folder with any static server, for example:
+The app is three static files in `public/` (`index.html`, `style.css`,
+`app.js`) with no dependencies or build step. It's deployed on Cloudflare
+Workers as static assets (see `wrangler.jsonc`); every push to `main`
+redeploys it. The files work on any static host.
+
+To run it locally, serve the `public` folder with any static server, for
+example:
 
 ```sh
-python -m http.server 8000
+python -m http.server 8000 --directory public
 ```
 
 then open <http://localhost:8000>.

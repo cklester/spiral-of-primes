@@ -1,0 +1,8 @@
+{
+  // Static site served by Cloudflare Workers (assets only, no Worker script).
+  "name": "spiral-of-primes",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public"
+  }
+}
