@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prime Spiral Visualizer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="panel">
+    <header>
+      <h1>Prime Spirals</h1>
+      <button id="togglePanel" type="button" aria-label="Hide controls" title="Hide controls">&#x2039;</button>
+    </header>
+
+    <div class="controls">
+      <fieldset class="field">
+        <legend>Grid</legend>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="grid" value="square" checked><span>Square</span></label>
+          <label><input type="radio" name="grid" value="hex"><span>Hexagon</span></label>
+          <label><input type="radio" name="grid" value="tri"><span>Triangle</span></label>
+        </div>
+      </fieldset>
+
+      <label class="field">
+        <span class="label">Core length <em>L</em></span>
+        <input id="core" type="number" min="1" max="5000" value="1">
+        <small>Steps taken in a straight line before spiraling begins. L = 1 is the classic Ulam spiral.</small>
+      </label>
+
+      <label class="check">
+        <input id="spaced" type="checkbox">
+        <span>Space the arms L apart</span>
+      </label>
+      <small class="under-check">Every leg becomes a multiple of L, leaving L&nbsp;&minus;&nbsp;1 empty rows between neighboring arms (the classic spiral scaled up by L).</small>
+
+      <div class="row">
+        <label class="field">
+          <span class="label">Start direction</span>
+          <select id="startDir"></select>
+        </label>
+        <fieldset class="field">
+          <legend>Turn</legend>
+          <div class="segmented small" role="radiogroup">
+            <label><input type="radio" name="turn" value="ccw" checked><span title="Counterclockwise">&#x21BA; CCW</span></label>
+            <label><input type="radio" name="turn" value="cw"><span title="Clockwise">&#x21BB; CW</span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="row">
+        <label class="field">
+          <span class="label">How many numbers</span>
+          <select id="count">
+            <option value="1000">1,000</option>
+            <option value="10000">10,000</option>
+            <option value="50000">50,000</option>
+            <option value="100000">100,000</option>
+            <option value="250000" selected>250,000</option>
+            <option value="500000">500,000</option>
+            <option value="1000000">1,000,000</option>
+            <option value="2000000">2,000,000</option>
+            <option value="4000000">4,000,000</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="label">Start number</span>
+          <input id="start" type="number" min="1" max="40000000" value="1">
+        </label>
+      </div>
+
+      <label class="field">
+        <span class="label">Color</span>
+        <select id="colorMode">
+          <option value="plain">All primes the same</option>
+          <option value="twin">Highlight twin primes</option>
+          <option value="mod4">Primes ≡ 1 vs 3 (mod 4)</option>
+          <option value="mod6">Primes ≡ 1 vs 5 (mod 6)</option>
+          <option value="gap">Gap to the previous prime</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span class="label">Dot size <output id="dotOut">90%</output></span>
+        <input id="dot" type="range" min="0.2" max="1" step="0.05" value="0.9">
+      </label>
+
+      <label class="check">
+        <input id="composites" type="checkbox">
+        <span>Show non-primes (faint)</span>
+      </label>
+
+      <div class="buttons">
+        <button id="fit" type="button">Fit view</button>
+        <button id="png" type="button">Save PNG</button>
+        <button id="link" type="button">Copy link</button>
+      </div>
+
+      <div id="legend" class="legend"></div>
+    </div>
+
+    <footer id="status" aria-live="polite">Ready.</footer>
+  </aside>
+
+  <main id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="hover" class="hover" hidden></div>
+    <button id="showPanel" type="button" class="show-panel" hidden aria-label="Show controls">&#9776; Controls</button>
+    <div class="hint">Scroll to zoom &middot; drag to pan &middot; zoom in far to see numbers</div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
