@@ -109,7 +109,7 @@
   const ui = {
     core: $("core"), spaced: $("spaced"), startDir: $("startDir"), count: $("count"), start: $("start"),
     colorMode: $("colorMode"), dot: $("dot"), dotOut: $("dotOut"), composites: $("composites"),
-    status: $("status"), hover: $("hover"), legend: $("legend"),
+    status: $("status"), hover: $("hover"), legend: $("legend"), ulam: $("ulam"),
   };
 
   // ---------- State ----------
@@ -246,6 +246,24 @@
     render();
     writeHash();
     updateStatus();
+    updateUlamBadge();
+  }
+
+  // Point it out when the settings produce Ulam's original spiral:
+  // square grid, core length 1, counting from 1. Other start directions
+  // and clockwise turning give the same spiral rotated or mirrored.
+  function updateUlamBadge() {
+    const isUlam = state.grid === "square" && state.core === 1 && state.start === 1;
+    ui.ulam.hidden = !isUlam;
+    if (!isUlam) return;
+    const parts = [];
+    if (state.turn === "cw") parts.push("mirrored");
+    if (state.dir !== 0) parts.push(`rotated ${state.dir * 90}°`);
+    const variant = parts.length ? `, ${parts.join(" and ")}` : "";
+    ui.ulam.innerHTML =
+      `<strong>The Ulam spiral${variant}</strong> ` +
+      `<span>· first drawn by Stanisław Ulam in 1963</span> ` +
+      `<a href="https://en.wikipedia.org/wiki/Ulam_spiral" target="_blank" rel="noopener">Learn more ↗</a>`;
   }
 
   // ---------- Lattice cell -> index lookups (hover + labels) ----------
