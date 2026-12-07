@@ -112,6 +112,8 @@
     status: $("status"), hover: $("hover"), legend: $("legend"), ulam: $("ulam"),
     shape: $("shape"), shapeNote: $("shapeNote"), width: $("width"), widthField: $("widthField"),
     shapeControls: $("shapeControls"), spiralControls: $("spiralControls"),
+    circleControls: $("circleControls"), circle: $("circle"), circleNote: $("circleNote"),
+    customFields: $("customFields"), angle: $("angle"), radius: $("radius"), gridField: $("gridField"),
   };
 
   // ---------- State ----------
@@ -119,6 +121,7 @@
     grid: "square", core: 1, spaced: false, dir: 0, turn: "ccw", count: 250000, start: 1,
     color: "plain", dot: 0.9, composites: false,
     layout: "spiral", shape: "tri", width: 30, order: "rows",
+    circle: "sacks", angle: 137.5, radius: "sqrt",
   };
 
   let data = null;          // result of the current walk
@@ -243,6 +246,79 @@
     return { xs, ys };
   }
 
+  // ---------- Circular spirals ----------
+  // Positions come from the number n itself (not its place in the list), so
+  // the picture of a given n never changes with the start number.
+  const GOLDEN_DEG = 180 * (3 - Math.sqrt(5)); // ≈ 137.5078°
+  const CIRCLE_LAT = { cell: "circle" };
+  const CIRCLE_NOTES = {
+    sacks: "Robert Sacks' spiral: n sits √n from the center and makes one full turn between perfect squares, so every square lands on the ray pointing right.",
+    polar: "n is plotted n units from the center at an angle of n radians. Zoom out and the arms turn into rays: 44 radians is almost exactly 7 turns, and 710 almost exactly 113.",
+    sunflower: "Each number turns the golden angle (≈ 137.5°) past the last, like seeds in a sunflower. The numbers spread out evenly, so any pattern belongs to the primes.",
+    custom: "Pick the turn between consecutive numbers. Try 137.5, 90, 120, 51.43 (a seventh of a turn), or 57.2958 (one radian).",
+  };
+
+  function circlePositions(N, start, preset, angleDeg, radius) {
+    const wx = new Float64Array(N), wy = new Float64Array(N);
+    const TAU = 2 * Math.PI;
+    const deg = preset === "sunflower" ? GOLDEN_DEG : angleDeg;
+    const linear = preset === "polar" || (preset === "custom" && radius === "linear");
+    for (let i = 0; i < N; i++) {
+      const n = start + i;
+      let r, th;
+      if (preset === "sacks") {
+        r = Math.sqrt(n);
+        th = TAU * (r - Math.floor(r));
+      } else if (preset === "polar") {
+        r = n;
+        th = n % TAU;
+      } else {
+        r = linear ? n : Math.sqrt(n);
+        th = ((n * deg) % 360) * (Math.PI / 180);
+      }
+      wx[i] = r * Math.cos(th);
+      wy[i] = -r * Math.sin(th); // screen y points down; keep angles counterclockwise
+    }
+    return { wx, wy, linear };
+  }
+
+  // Bucket grid over free-floating points, for hover and number labels.
+  function buildPointHash(wx, wy, N, b) {
+    const w = Math.max(b.maxX - b.minX, 1), h = Math.max(b.maxY - b.minY, 1);
+    const B = Math.max(Math.sqrt((w * h) / N) * 1.5, 1e-6);
+    const gw = Math.floor(w / B) + 1, gh = Math.floor(h / B) + 1;
+    const cellOf = (i) => Math.floor((wy[i] - b.minY) / B) * gw + Math.floor((wx[i] - b.minX) / B);
+    const starts = new Int32Array(gw * gh + 1);
+    for (let i = 0; i < N; i++) starts[cellOf(i) + 1]++;
+    for (let c = 0; c < gw * gh; c++) starts[c + 1] += starts[c];
+    const fill = starts.slice(0, gw * gh);
+    const items = new Int32Array(N);
+    for (let i = 0; i < N; i++) items[fill[cellOf(i)]++] = i;
+
+    // Call fn(i) for every point in buckets overlapping the box; stop if fn returns true.
+    function each(x0, y0, x1, y1, fn) {
+      const cx0 = Math.max(0, Math.floor((x0 - b.minX) / B)), cx1 = Math.min(gw - 1, Math.floor((x1 - b.minX) / B));
+      const cy0 = Math.max(0, Math.floor((y0 - b.minY) / B)), cy1 = Math.min(gh - 1, Math.floor((y1 - b.minY) / B));
+      for (let cy = cy0; cy <= cy1; cy++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const c = cy * gw + cx;
+          for (let k = starts[c]; k < starts[c + 1]; k++) if (fn(items[k])) return;
+        }
+      }
+    }
+
+    function nearest(x, y, maxD) {
+      let best = -1, bestD = maxD * maxD;
+      each(x - maxD, y - maxD, x + maxD, y + maxD, (i) => {
+        const d = (wx[i] - x) ** 2 + (wy[i] - y) ** 2;
+        if (d <= bestD) { bestD = d; best = i; }
+      });
+      return best;
+    }
+
+    return { each, nearest };
+  }
+
   // ---------- Build everything for the current settings ----------
   function generate() {
     const t0 = performance.now();
@@ -251,10 +327,13 @@
     const start = state.start;
     // Auto-fit the first time and whenever the overall geometry changes;
     // otherwise keep zoom & pan so settings can be compared in place.
-    const geomKey = state.layout === "shape" ? `shape:${state.shape}` : "spiral";
+    const geomKey = state.layout === "shape" ? `shape:${state.shape}`
+      : state.layout === "circle" ? `circle:${state.circle}:${state.circle === "custom" ? state.radius : ""}`
+      : "spiral";
     const firstBuild = !data || data.geomKey !== geomKey;
 
     getSieve(start + N + 2);
+    if (state.layout === "circle") { generateCircle(t0, firstBuild, geomKey); return; }
     const cw = state.turn === "cw";
     const isShape = state.layout === "shape";
     const S = !isShape && state.spaced && state.core > 1 ? state.core : 1; // arm spacing
@@ -310,18 +389,55 @@
       primes: null,
       primeCount: 0,
     };
+    finishBuild(firstBuild);
+  }
+
+  function generateCircle(t0, firstBuild, geomKey) {
+    const N = state.count, start = state.start;
+    const { wx, wy, linear } = circlePositions(N, start, state.circle, state.angle, state.radius);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < N; i++) {
+      if (wx[i] < minX) minX = wx[i];
+      if (wx[i] > maxX) maxX = wx[i];
+      if (wy[i] < minY) minY = wy[i];
+      if (wy[i] > maxY) maxY = wy[i];
+    }
+    const bounds = { minX, maxX, minY, maxY };
+    data = {
+      lat: CIRCLE_LAT, N, start, wx, wy, geomKey, bounds,
+      points: buildPointHash(wx, wy, N, bounds),
+      // linear spirals thin out fast: keep sparse far dots visible, but don't
+      // let big counts wash out into a solid disc
+      minPx: linear && N <= 50000 ? 2 : 1,
+      walkMs: performance.now() - t0,
+      cat: new Uint8Array(N),
+      primes: null,
+      primeCount: 0,
+    };
+    finishBuild(firstBuild);
+  }
+
+  function finishBuild(firstBuild) {
     classify();
     if (firstBuild) fitView();
     render();
     writeHash();
     updateStatus();
-    updateUlamBadge();
+    updateBadge();
   }
 
   // Point it out when the settings produce Ulam's original spiral:
   // square grid, core length 1, counting from 1. Other start directions
   // and clockwise turning give the same spiral rotated or mirrored.
-  function updateUlamBadge() {
+  function updateBadge() {
+    if (state.layout === "circle" && state.circle === "sacks") {
+      ui.ulam.hidden = false;
+      ui.ulam.innerHTML =
+        `<strong>The Sacks spiral</strong> ` +
+        `<span>· devised by Robert Sacks in 1994</span> ` +
+        `<a href="https://en.wikipedia.org/wiki/Ulam_spiral#Variants" target="_blank" rel="noopener">Learn more ↗</a>`;
+      return;
+    }
     const isUlam = state.layout === "spiral" && state.grid === "square" && state.core === 1 && state.start === 1;
     ui.ulam.hidden = !isUlam;
     if (!isUlam) return;
@@ -479,7 +595,7 @@
     const buf = new Uint32Array(img.data.buffer);
     buf.fill(BG_U32);
     const { wx, wy, cat, primes, N } = data;
-    const size = Math.max(1, Math.round(cell));
+    const size = Math.max(data.minPx || 1, Math.round(cell));
     const half = size >> 1;
     const ox = W / 2 - cam.x * s, oy = H / 2 - cam.y * s;
 
@@ -508,6 +624,7 @@
     const ox = W / 2 - cam.x * s, oy = H / 2 - cam.y * s;
     const paths = CAT_COLORS.map(() => new Path2D());
     const hex = lat.cell === "hex";
+    const round = lat.cell === "circle";
     const r = hex ? cell / (2 * S3) : cell / 2; // hex circumradius touches neighbors at dot = 1
     const m = r + 2;
     // pointy-top hexagon offsets
@@ -522,7 +639,10 @@
       const px = wx[i] * s + ox, py = wy[i] * s + oy;
       if (px < -m || py < -m || px > W + m || py > H + m) return;
       const p = paths[cat[i]];
-      if (hex) {
+      if (round) {
+        p.moveTo(px + r, py);
+        p.arc(px, py, r, 0, 2 * Math.PI);
+      } else if (hex) {
         p.moveTo(px + hx[0], py + hy[0]);
         for (let k = 1; k < 6; k++) p.lineTo(px + hx[k], py + hy[k]);
         p.closePath();
@@ -542,7 +662,33 @@
     }
   }
 
+  function labelStyle(i) {
+    const c = data.cat[i];
+    const filled = c !== C_COMPOSITE || state.composites;
+    return c === C_COMPOSITE ? (filled ? "#8b93a7" : "#4a5263") : "#11141b";
+  }
+
+  function renderPointLabels(W, H, s) {
+    const { wx, wy, points, start } = data;
+    const x0 = (0 - W / 2) / s + cam.x, x1 = (W - W / 2) / s + cam.x;
+    const y0 = (0 - H / 2) / s + cam.y, y1 = (H - H / 2) / s + cam.y;
+    const fontPx = Math.min(16 * dpr, s * 0.3);
+    ctx.font = `600 ${fontPx}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const ox = W / 2 - cam.x * s, oy = H / 2 - cam.y * s;
+    let drawn = 0;
+    points.each(x0 - 1, y0 - 1, x1 + 1, y1 + 1, (i) => {
+      const px = wx[i] * s + ox, py = wy[i] * s + oy;
+      if (px < -s || py < -s || px > W + s || py > H + s) return false;
+      ctx.fillStyle = labelStyle(i);
+      ctx.fillText(String(start + i), px, py);
+      return ++drawn > 20000;
+    });
+  }
+
   function renderLabels(W, H, s) {
+    if (data.points) { renderPointLabels(W, H, s); return; }
     const { lat, indexOf, minX, minY, lw, lh, cat, start } = data;
     // visible lattice range: probe the four screen corners
     const corners = [[0, 0], [W, 0], [0, H], [W, H]].map(([x, y]) =>
@@ -586,6 +732,10 @@
     const sx = (clientX - rect.left) * dpr, sy = (clientY - rect.top) * dpr;
     const wx = (sx - canvas.width / 2) / cam.scale + cam.x;
     const wy = (sy - canvas.height / 2) / cam.scale + cam.y;
+    if (data.points) {
+      const reach = Math.max(cam.scale * state.dot * 0.6, 8 * dpr) / cam.scale;
+      return data.points.nearest(wx, wy, reach);
+    }
     const [x, y] = data.lat.fromWorld(wx, wy);
     return data.indexOf(x, y);
   }
@@ -621,7 +771,7 @@
     const W = canvas.width, H = canvas.height;
     const wx = (sx - W / 2) / cam.scale + cam.x;
     const wy = (sy - H / 2) / cam.scale + cam.y;
-    cam.scale = Math.min(200 * dpr, Math.max(1e-3, cam.scale * factor));
+    cam.scale = Math.min(200 * dpr, Math.max(1e-7, cam.scale * factor));
     cam.x = wx - (sx - W / 2) / cam.scale;
     cam.y = wy - (sy - H / 2) / cam.scale;
     requestRender();
@@ -683,9 +833,13 @@
 
   // Show only the controls that matter for the current layout.
   function updateLayoutControls() {
-    const isShape = state.layout === "shape";
+    const isShape = state.layout === "shape", isCircle = state.layout === "circle";
     ui.shapeControls.hidden = !isShape;
-    ui.spiralControls.hidden = isShape;
+    ui.circleControls.hidden = !isCircle;
+    ui.spiralControls.hidden = isShape || isCircle;
+    ui.gridField.hidden = isCircle;
+    ui.customFields.hidden = state.circle !== "custom";
+    ui.circleNote.textContent = CIRCLE_NOTES[state.circle];
     ui.widthField.hidden = state.shape !== "rect";
     ui.shapeNote.textContent = SHAPE_NOTES[state.shape][state.grid === "square" ? "square" : "six"];
   }
@@ -695,6 +849,9 @@
     document.querySelector(`input[name="layout"][value="${state.layout}"]`).checked = true;
     document.querySelector(`input[name="order"][value="${state.order}"]`).checked = true;
     ui.shape.value = state.shape;
+    ui.circle.value = state.circle;
+    ui.angle.value = state.angle;
+    ui.radius.value = state.radius;
     ui.width.value = state.width;
     updateLayoutControls();
     document.querySelector(`input[name="turn"][value="${state.turn}"]`).checked = true;
@@ -767,6 +924,10 @@
     state.order = document.querySelector('input[name="order"]:checked').value;
     state.shape = ui.shape.value;
     state.width = clampInt(ui.width.value, 1, 5000, 30);
+    state.circle = ui.circle.value;
+    state.radius = ui.radius.value;
+    const a = Number(ui.angle.value);
+    state.angle = Number.isFinite(a) ? Math.min(360, Math.max(0, a)) : 137.5;
   }
 
   document.querySelectorAll('input[name="grid"]').forEach((el) =>
@@ -778,6 +939,13 @@
     }));
   document.querySelectorAll('input[name="layout"], input[name="order"]').forEach((el) =>
     el.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); }));
+  [ui.circle, ui.radius].forEach((el) =>
+    el.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); }));
+  ui.angle.addEventListener("input", () => {
+    if (ui.angle.value === "") return;
+    readInputs();
+    scheduleGenerate(120);
+  });
   ui.shape.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); });
   document.querySelectorAll('input[name="turn"]').forEach((el) =>
     el.addEventListener("change", () => { readInputs(); scheduleGenerate(); }));
@@ -818,10 +986,13 @@
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      const what = state.layout === "shape"
+      const what = state.layout === "circle"
+        ? `${state.circle}${state.circle === "custom" ? `-${state.angle}deg-${state.radius}` : ""}`
+        : state.layout === "shape"
         ? `${state.shape}${state.shape === "rect" ? `-W${state.width}` : ""}-${state.order}`
         : `L${state.core}`;
-      a.download = `prime-spiral-${state.grid}-${what}-${state.count}.png`;
+      const prefix = state.layout === "circle" ? "prime-circle" : `prime-spiral-${state.grid}`;
+      a.download = `${prefix}-${what}-${state.count}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -850,7 +1021,9 @@
   function writeHash() {
     const p = new URLSearchParams(state.layout === "shape"
       ? { layout: "shape", shape: state.shape, order: state.order, ...(state.shape === "rect" ? { w: state.width } : {}) }
-      : {});
+      : state.layout === "circle"
+        ? { layout: "circle", circle: state.circle, ...(state.circle === "custom" ? { angle: state.angle, rad: state.radius } : {}) }
+        : {});
     const rest = {
       grid: state.grid, L: state.core, sp: state.spaced ? 1 : 0, dir: state.dir, turn: state.turn,
       n: state.count, start: state.start, color: state.color,
@@ -872,7 +1045,10 @@
     if (["plain", "twin", "mod4", "mod6", "gap"].includes(p.get("color"))) state.color = p.get("color");
     if (p.has("dot")) state.dot = Math.min(1, Math.max(0.2, Number(p.get("dot")) || 0.9));
     if (p.has("comp")) state.composites = p.get("comp") === "1";
-    state.layout = p.get("layout") === "shape" ? "shape" : "spiral";
+    state.layout = ["shape", "circle"].includes(p.get("layout")) ? p.get("layout") : "spiral";
+    if (CIRCLE_NOTES[p.get("circle")]) state.circle = p.get("circle");
+    if (p.has("angle")) { const a = Number(p.get("angle")); if (Number.isFinite(a)) state.angle = Math.min(360, Math.max(0, a)); }
+    if (p.get("rad") === "linear" || p.get("rad") === "sqrt") state.radius = p.get("rad");
     if (SHAPE_NOTES[p.get("shape")]) state.shape = p.get("shape");
     if (p.get("order") === "snake" || p.get("order") === "rows") state.order = p.get("order");
     if (p.has("w")) state.width = clampInt(p.get("w"), 1, 5000, 30);

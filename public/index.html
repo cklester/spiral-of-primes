@@ -18,7 +18,7 @@
     </header>
 
     <div class="controls">
-      <fieldset class="field">
+      <fieldset class="field" id="gridField">
         <legend>Grid</legend>
         <div class="segmented" role="radiogroup">
           <label><input type="radio" name="grid" value="square" checked><span>Square</span></label>
@@ -31,9 +31,37 @@
         <legend>Layout</legend>
         <div class="segmented" role="radiogroup">
           <label><input type="radio" name="layout" value="spiral" checked><span>Spiral</span></label>
-          <label><input type="radio" name="layout" value="shape"><span>Fill a shape</span></label>
+          <label><input type="radio" name="layout" value="shape"><span>Shape</span></label>
+          <label><input type="radio" name="layout" value="circle"><span>Circle</span></label>
         </div>
       </fieldset>
+
+      <div id="circleControls" class="group" hidden>
+        <label class="field">
+          <span class="label">Circular spiral</span>
+          <select id="circle">
+            <option value="sacks">Sacks spiral</option>
+            <option value="polar">Polar: n at angle n radians</option>
+            <option value="sunflower">Sunflower: golden angle</option>
+            <option value="custom">Custom angle</option>
+          </select>
+        </label>
+        <small id="circleNote"></small>
+
+        <div class="row" id="customFields">
+          <label class="field">
+            <span class="label">Turn per number</span>
+            <input id="angle" type="number" min="0" max="360" step="0.01" value="137.5">
+          </label>
+          <label class="field">
+            <span class="label">Distance</span>
+            <select id="radius">
+              <option value="sqrt">&radic;n (even)</option>
+              <option value="linear">n (spreads)</option>
+            </select>
+          </label>
+        </div>
+      </div>
 
       <div id="shapeControls" class="group" hidden>
         <label class="field">

@@ -30,6 +30,9 @@ Each number along the path gets a dot if it is prime.
 - **Fill a shape** instead of spiraling: a triangle built from the top down, a
   square built out from a corner in L-shaped layers, or a rectangle W numbers
   wide. Rows can all run the same way or snake back and forth.
+- **Circular spirals**: the Sacks spiral (n at distance √n, one turn per
+  perfect square), the polar plot (n at distance n and angle n radians), a
+  golden-angle sunflower, or your own turn per number.
 - Up to 4,000,000 numbers, from any starting number.
 - Color modes: plain, twin primes, primes mod 4, primes mod 6, and the gap to
   the previous prime.
