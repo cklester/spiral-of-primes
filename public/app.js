@@ -113,6 +113,7 @@
     shape: $("shape"), shapeNote: $("shapeNote"), width: $("width"), widthField: $("widthField"),
     shapeControls: $("shapeControls"), spiralControls: $("spiralControls"),
     circleControls: $("circleControls"), circle: $("circle"), circleNote: $("circleNote"),
+    walkControls: $("walkControls"), walkRule: $("walkRule"), walkNote: $("walkNote"),
     customFields: $("customFields"), angle: $("angle"), radius: $("radius"), gridField: $("gridField"),
   };
 
@@ -121,7 +122,7 @@
     grid: "square", core: 1, spaced: false, dir: 0, turn: "ccw", count: 250000, start: 1,
     color: "plain", dot: 0.9, composites: false,
     layout: "spiral", shape: "tri", width: 30, order: "rows",
-    circle: "sacks", angle: 137.5, radius: "sqrt",
+    circle: "sacks", angle: 137.5, radius: "sqrt", walkRule: "left",
   };
 
   let data = null;          // result of the current walk
@@ -246,6 +247,33 @@
     return { xs, ys };
   }
 
+  // ---------- Prime walk ----------
+  // Walk straight, one cell per number; whenever the number just visited is
+  // prime, turn. The path crosses itself, so cells can be visited many times.
+  const WALK_NOTES = {
+    left: "Walk one cell per number and turn left at every prime: 90° on the square grid, 60° on the hexagon, 120° on the triangle. Turn on “Show non-primes” to see the path.",
+    mod4: "Turn left at primes that leave remainder 1 when divided by 4, right at those that leave 3. Turn on “Show non-primes” to see the path.",
+  };
+
+  function primeWalk(lat, N, start, rule, turnStep) {
+    const comp = sieve.composite;
+    const xs = new Int32Array(N), ys = new Int32Array(N);
+    const K = lat.dirs.length;
+    let x = 0, y = 0, d = 0;
+    for (let i = 1; i < N; i++) {
+      const n = start + i - 1; // the number we are leaving
+      if (n >= 2 && !comp[n]) {
+        const right = rule === "mod4" && n % 4 === 3;
+        d = (d + (right ? K - turnStep : turnStep)) % K;
+      }
+      x += lat.dirs[d][0];
+      y += lat.dirs[d][1];
+      xs[i] = x;
+      ys[i] = y;
+    }
+    return { xs, ys };
+  }
+
   // ---------- Circular spirals ----------
   // Positions come from the number n itself (not its place in the list), so
   // the picture of a given n never changes with the start number.
@@ -329,6 +357,7 @@
     // otherwise keep zoom & pan so settings can be compared in place.
     const geomKey = state.layout === "shape" ? `shape:${state.shape}`
       : state.layout === "circle" ? `circle:${state.circle}:${state.circle === "custom" ? state.radius : ""}`
+      : state.layout === "walk" ? `walk:${state.walkRule}`
       : "spiral";
     const firstBuild = !data || data.geomKey !== geomKey;
 
@@ -336,9 +365,12 @@
     if (state.layout === "circle") { generateCircle(t0, firstBuild, geomKey); return; }
     const cw = state.turn === "cw";
     const isShape = state.layout === "shape";
-    const S = !isShape && state.spaced && state.core > 1 ? state.core : 1; // arm spacing
+    const isWalk = state.layout === "walk";
+    const S = !isShape && !isWalk && state.spaced && state.core > 1 ? state.core : 1; // arm spacing
     let xs, ys, coarse = null;
-    if (isShape) {
+    if (isWalk) {
+      ({ xs, ys } = primeWalk(lat, N, start, state.walkRule, state.grid === "tri" ? 2 : 1));
+    } else if (isShape) {
       ({ xs, ys } = shapePositions(N, state.shape, state.grid === "square", state.width, state.order === "snake"));
     } else if (S === 1) {
       ({ xs, ys } = walk(lat, N, state.core, state.dir, cw));
@@ -378,7 +410,7 @@
 
     const lw = maxX - minX + 1, lh = maxY - minY + 1;
     const indexOf = S === 1
-      ? buildDenseIndex(xs, ys, N)
+      ? buildDenseIndex(xs, ys, N, isWalk)
       : buildSpacedIndex(lat, coarse, S, N);
 
     data = {
@@ -453,7 +485,7 @@
 
   // ---------- Lattice cell -> index lookups (hover + labels) ----------
   // Returns a function (x, y) -> 0-based index, or -1 for an empty cell.
-  function buildDenseIndex(xs, ys, N) {
+  function buildDenseIndex(xs, ys, N, countVisits = false) {
     let minX = 0, maxX = 0, minY = 0, maxY = 0;
     for (let i = 0; i < N; i++) {
       if (xs[i] < minX) minX = xs[i]; else if (xs[i] > maxX) maxX = xs[i];
@@ -461,12 +493,34 @@
     }
     const w = maxX - minX + 1, h = maxY - minY + 1;
     const grid = new Int32Array(w * h);
-    for (let i = 0; i < N; i++) grid[(ys[i] - minY) * w + (xs[i] - minX)] = i + 1;
-    return (x, y) => {
+    const visits = countVisits ? new Int32Array(w * h) : null;
+    for (let i = 0; i < N; i++) {
+      const c = (ys[i] - minY) * w + (xs[i] - minX);
+      if (visits) {
+        visits[c]++;
+        // keep a prime in the cell if any visit was prime, so labels and hover favor it
+        const prev = grid[c] - 1;
+        if (prev >= 0 && isPrimeIndex(prev) && !isPrimeIndex(i)) continue;
+      }
+      grid[c] = i + 1;
+    }
+    const lookup = (x, y) => {
       const lx = x - minX, ly = y - minY;
       if (lx < 0 || ly < 0 || lx >= w || ly >= h) return -1;
       return grid[ly * w + lx] - 1;
     };
+    if (visits) {
+      lookup.visits = (x, y) => {
+        const lx = x - minX, ly = y - minY;
+        return lx < 0 || ly < 0 || lx >= w || ly >= h ? 0 : visits[ly * w + lx];
+      };
+    }
+    return lookup;
+  }
+
+  function isPrimeIndex(i) {
+    const n = state.start + i;
+    return n >= 2 && !sieve.composite[n];
   }
 
   // Spaced spirals are mostly empty, so instead of a huge fine grid we look
@@ -756,6 +810,14 @@
       if (state.color === "mod4") extra = ` · ≡ ${n % 4} mod 4`;
       if (state.color === "mod6") extra = ` · ≡ ${n % 6} mod 6`;
     }
+    if (data.indexOf && data.indexOf.visits) {
+      const rect0 = canvas.getBoundingClientRect();
+      const wx = ((e.clientX - rect0.left) * dpr - canvas.width / 2) / cam.scale + cam.x;
+      const wy = ((e.clientY - rect0.top) * dpr - canvas.height / 2) / cam.scale + cam.y;
+      const [cx, cy] = data.lat.fromWorld(wx, wy);
+      const v = data.indexOf.visits(cx, cy);
+      if (v > 1) extra += ` · cell visited ${v.toLocaleString()} times`;
+    }
     ui.hover.innerHTML = `n = <b>${n.toLocaleString()}</b> · ${prime ? "prime" : "not prime"}${extra}`;
     const rect = canvas.getBoundingClientRect();
     ui.hover.style.left = `${e.clientX - rect.left}px`;
@@ -834,9 +896,12 @@
   // Show only the controls that matter for the current layout.
   function updateLayoutControls() {
     const isShape = state.layout === "shape", isCircle = state.layout === "circle";
+    const isWalk = state.layout === "walk";
     ui.shapeControls.hidden = !isShape;
     ui.circleControls.hidden = !isCircle;
-    ui.spiralControls.hidden = isShape || isCircle;
+    ui.walkControls.hidden = !isWalk;
+    ui.walkNote.textContent = WALK_NOTES[state.walkRule];
+    ui.spiralControls.hidden = isShape || isCircle || isWalk;
     ui.gridField.hidden = isCircle;
     ui.customFields.hidden = state.circle !== "custom";
     ui.circleNote.textContent = CIRCLE_NOTES[state.circle];
@@ -850,6 +915,7 @@
     document.querySelector(`input[name="order"][value="${state.order}"]`).checked = true;
     ui.shape.value = state.shape;
     ui.circle.value = state.circle;
+    ui.walkRule.value = state.walkRule;
     ui.angle.value = state.angle;
     ui.radius.value = state.radius;
     ui.width.value = state.width;
@@ -925,6 +991,7 @@
     state.shape = ui.shape.value;
     state.width = clampInt(ui.width.value, 1, 5000, 30);
     state.circle = ui.circle.value;
+    state.walkRule = ui.walkRule.value;
     state.radius = ui.radius.value;
     const a = Number(ui.angle.value);
     state.angle = Number.isFinite(a) ? Math.min(360, Math.max(0, a)) : 137.5;
@@ -939,7 +1006,7 @@
     }));
   document.querySelectorAll('input[name="layout"], input[name="order"]').forEach((el) =>
     el.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); }));
-  [ui.circle, ui.radius].forEach((el) =>
+  [ui.circle, ui.radius, ui.walkRule].forEach((el) =>
     el.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); }));
   ui.angle.addEventListener("input", () => {
     if (ui.angle.value === "") return;
@@ -986,7 +1053,8 @@
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      const what = state.layout === "circle"
+      const what = state.layout === "walk" ? `walk-${state.walkRule}`
+        : state.layout === "circle"
         ? `${state.circle}${state.circle === "custom" ? `-${state.angle}deg-${state.radius}` : ""}`
         : state.layout === "shape"
         ? `${state.shape}${state.shape === "rect" ? `-W${state.width}` : ""}-${state.order}`
@@ -1023,6 +1091,7 @@
       ? { layout: "shape", shape: state.shape, order: state.order, ...(state.shape === "rect" ? { w: state.width } : {}) }
       : state.layout === "circle"
         ? { layout: "circle", circle: state.circle, ...(state.circle === "custom" ? { angle: state.angle, rad: state.radius } : {}) }
+        : state.layout === "walk" ? { layout: "walk", rule: state.walkRule }
         : {});
     const rest = {
       grid: state.grid, L: state.core, sp: state.spaced ? 1 : 0, dir: state.dir, turn: state.turn,
@@ -1045,7 +1114,8 @@
     if (["plain", "twin", "mod4", "mod6", "gap"].includes(p.get("color"))) state.color = p.get("color");
     if (p.has("dot")) state.dot = Math.min(1, Math.max(0.2, Number(p.get("dot")) || 0.9));
     if (p.has("comp")) state.composites = p.get("comp") === "1";
-    state.layout = ["shape", "circle"].includes(p.get("layout")) ? p.get("layout") : "spiral";
+    state.layout = ["shape", "circle", "walk"].includes(p.get("layout")) ? p.get("layout") : "spiral";
+    if (WALK_NOTES[p.get("rule")]) state.walkRule = p.get("rule");
     if (CIRCLE_NOTES[p.get("circle")]) state.circle = p.get("circle");
     if (p.has("angle")) { const a = Number(p.get("angle")); if (Number.isFinite(a)) state.angle = Math.min(360, Math.max(0, a)); }
     if (p.get("rad") === "linear" || p.get("rad") === "sqrt") state.radius = p.get("rad");

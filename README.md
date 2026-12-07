@@ -33,6 +33,9 @@ Each number along the path gets a dot if it is prime.
 - **Circular spirals**: the Sacks spiral (n at distance √n, one turn per
   perfect square), the polar plot (n at distance n and angle n radians), a
   golden-angle sunflower, or your own turn per number.
+- **Prime walk**: step one cell per number and turn at every prime (always
+  left, or left/right by the prime's remainder mod 4). Hover shows how many
+  times the path crossed a cell.
 - Up to 4,000,000 numbers, from any starting number.
 - Color modes: plain, twin primes, primes mod 4, primes mod 6, and the gap to
   the previous prime.

@@ -33,8 +33,20 @@
           <label><input type="radio" name="layout" value="spiral" checked><span>Spiral</span></label>
           <label><input type="radio" name="layout" value="shape"><span>Shape</span></label>
           <label><input type="radio" name="layout" value="circle"><span>Circle</span></label>
+          <label><input type="radio" name="layout" value="walk"><span>Walk</span></label>
         </div>
       </fieldset>
+
+      <div id="walkControls" class="group" hidden>
+        <label class="field">
+          <span class="label">Turn at each prime</span>
+          <select id="walkRule">
+            <option value="left">Always turn left</option>
+            <option value="mod4">Left if p &equiv; 1, right if p &equiv; 3 (mod 4)</option>
+          </select>
+        </label>
+        <small id="walkNote"></small>
+      </div>
 
       <div id="circleControls" class="group" hidden>
         <label class="field">
