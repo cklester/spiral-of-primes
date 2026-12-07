@@ -110,12 +110,15 @@
     core: $("core"), spaced: $("spaced"), startDir: $("startDir"), count: $("count"), start: $("start"),
     colorMode: $("colorMode"), dot: $("dot"), dotOut: $("dotOut"), composites: $("composites"),
     status: $("status"), hover: $("hover"), legend: $("legend"), ulam: $("ulam"),
+    shape: $("shape"), shapeNote: $("shapeNote"), width: $("width"), widthField: $("widthField"),
+    shapeControls: $("shapeControls"), spiralControls: $("spiralControls"),
   };
 
   // ---------- State ----------
   const state = {
     grid: "square", core: 1, spaced: false, dir: 0, turn: "ccw", count: 250000, start: 1,
     color: "plain", dot: 0.9, composites: false,
+    layout: "spiral", shape: "tri", width: 30, order: "rows",
   };
 
   let data = null;          // result of the current walk
@@ -180,19 +183,85 @@
     return { xs, ys };
   }
 
+  // ---------- Filling a shape ----------
+  // Number i (0-based) goes to a cell worked out directly from i, row by row.
+  // Square grid: x right, y down. Hex/triangle grids: axial (q, r), r = row.
+  const SHAPE_NOTES = {
+    tri: {
+      square: "Row k holds 2k − 1 numbers, so every row ends on a perfect square.",
+      six: "Row k holds k numbers, so the edges are the triangular numbers 1, 3, 6, 10, …",
+    },
+    corner: {
+      square: "Each new L-shaped layer wraps the square before it. Layer k ends on k².",
+      six: "Each new layer wraps the rhombus before it. Layer k ends on k².",
+    },
+    rect: {
+      square: "Numbers wrap every W. Primes can only land in columns that share no factor with W.",
+      six: "Numbers wrap every W, each row shifted half a cell. Try W = 6, 30, or a prime.",
+    },
+  };
+
+  function shapePositions(N, shape, square, width, snake) {
+    const xs = new Int32Array(N), ys = new Int32Array(N);
+    for (let i = 0; i < N; i++) {
+      let x, y;
+      if (shape === "tri") {
+        if (square) {
+          // row k holds indices k² .. (k+1)² − 1, centered on x = 0
+          let k = Math.floor(Math.sqrt(i));
+          while (k * k > i) k--;
+          while ((k + 1) * (k + 1) <= i) k++;
+          const j = i - k * k;
+          x = snake && k % 2 ? k - j : j - k;
+          y = k;
+        } else {
+          // row r holds r + 1 indices starting at r(r+1)/2
+          let r = Math.floor((Math.sqrt(8 * i + 1) - 1) / 2);
+          while ((r * (r + 1)) / 2 > i) r--;
+          while (((r + 1) * (r + 2)) / 2 <= i) r++;
+          const j = i - (r * (r + 1)) / 2;
+          x = snake && r % 2 ? -j : j - r;
+          y = r;
+        }
+      } else if (shape === "corner") {
+        // layer k holds 2k + 1 indices: down the right edge, then left along the bottom
+        let k = Math.floor(Math.sqrt(i));
+        while (k * k > i) k--;
+        while ((k + 1) * (k + 1) <= i) k++;
+        let j = i - k * k;
+        if (snake && k % 2) j = 2 * k - j;
+        if (j <= k) { x = k; y = j; } else { x = 2 * k - j; y = k; }
+      } else {
+        y = Math.floor(i / width);
+        x = i - y * width;
+        if (snake && y % 2) x = width - 1 - x;
+        if (!square) x -= Math.floor(y / 2); // keep the rectangle upright on axial coords
+      }
+      xs[i] = x;
+      ys[i] = y;
+    }
+    return { xs, ys };
+  }
+
   // ---------- Build everything for the current settings ----------
   function generate() {
     const t0 = performance.now();
     const lat = LATTICES[state.grid];
     const N = state.count;
     const start = state.start;
-    const firstBuild = !data; // only auto-fit the very first time; afterwards keep zoom & pan
+    // Auto-fit the first time and whenever the overall geometry changes;
+    // otherwise keep zoom & pan so settings can be compared in place.
+    const geomKey = state.layout === "shape" ? `shape:${state.shape}` : "spiral";
+    const firstBuild = !data || data.geomKey !== geomKey;
 
     getSieve(start + N + 2);
     const cw = state.turn === "cw";
-    const S = state.spaced && state.core > 1 ? state.core : 1; // arm spacing
+    const isShape = state.layout === "shape";
+    const S = !isShape && state.spaced && state.core > 1 ? state.core : 1; // arm spacing
     let xs, ys, coarse = null;
-    if (S === 1) {
+    if (isShape) {
+      ({ xs, ys } = shapePositions(N, state.shape, state.grid === "square", state.width, state.order === "snake"));
+    } else if (S === 1) {
       ({ xs, ys } = walk(lat, N, state.core, state.dir, cw));
     } else {
       // Walk the classic spiral on a coarse grid, then stretch every coarse
@@ -234,7 +303,7 @@
       : buildSpacedIndex(lat, coarse, S, N);
 
     data = {
-      lat, N, start, wx, wy, indexOf, minX, minY, lw, lh,
+      lat, N, start, wx, wy, indexOf, minX, minY, lw, lh, geomKey,
       bounds: { minX: wMinX, maxX: wMaxX, minY: wMinY, maxY: wMaxY },
       walkMs: t1 - t0,
       cat: new Uint8Array(N),
@@ -253,7 +322,7 @@
   // square grid, core length 1, counting from 1. Other start directions
   // and clockwise turning give the same spiral rotated or mirrored.
   function updateUlamBadge() {
-    const isUlam = state.grid === "square" && state.core === 1 && state.start === 1;
+    const isUlam = state.layout === "spiral" && state.grid === "square" && state.core === 1 && state.start === 1;
     ui.ulam.hidden = !isUlam;
     if (!isUlam) return;
     const parts = [];
@@ -612,8 +681,22 @@
     ui.startDir.value = String(state.dir);
   }
 
+  // Show only the controls that matter for the current layout.
+  function updateLayoutControls() {
+    const isShape = state.layout === "shape";
+    ui.shapeControls.hidden = !isShape;
+    ui.spiralControls.hidden = isShape;
+    ui.widthField.hidden = state.shape !== "rect";
+    ui.shapeNote.textContent = SHAPE_NOTES[state.shape][state.grid === "square" ? "square" : "six"];
+  }
+
   function syncUI() {
     document.querySelector(`input[name="grid"][value="${state.grid}"]`).checked = true;
+    document.querySelector(`input[name="layout"][value="${state.layout}"]`).checked = true;
+    document.querySelector(`input[name="order"][value="${state.order}"]`).checked = true;
+    ui.shape.value = state.shape;
+    ui.width.value = state.width;
+    updateLayoutControls();
     document.querySelector(`input[name="turn"][value="${state.turn}"]`).checked = true;
     populateDirections();
     ui.core.value = state.core;
@@ -680,21 +763,29 @@
     state.color = ui.colorMode.value;
     state.dot = Math.min(1, Math.max(0.2, Number(ui.dot.value) || 0.9));
     state.composites = ui.composites.checked;
+    state.layout = document.querySelector('input[name="layout"]:checked').value;
+    state.order = document.querySelector('input[name="order"]:checked').value;
+    state.shape = ui.shape.value;
+    state.width = clampInt(ui.width.value, 1, 5000, 30);
   }
 
   document.querySelectorAll('input[name="grid"]').forEach((el) =>
     el.addEventListener("change", () => {
       readInputs();
       populateDirections();
+      updateLayoutControls();
       scheduleGenerate();
     }));
+  document.querySelectorAll('input[name="layout"], input[name="order"]').forEach((el) =>
+    el.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); }));
+  ui.shape.addEventListener("change", () => { readInputs(); updateLayoutControls(); scheduleGenerate(); });
   document.querySelectorAll('input[name="turn"]').forEach((el) =>
     el.addEventListener("change", () => { readInputs(); scheduleGenerate(); }));
 
   [ui.startDir, ui.count, ui.spaced].forEach((el) =>
     el.addEventListener("change", () => { readInputs(); scheduleGenerate(); }));
 
-  [ui.core, ui.start].forEach((el) => {
+  [ui.core, ui.start, ui.width].forEach((el) => {
     el.addEventListener("input", () => {
       if (el.value === "") return;
       readInputs();
@@ -702,7 +793,7 @@
     });
     el.addEventListener("change", () => {
       readInputs();
-      el.value = el === ui.core ? state.core : state.start;
+      el.value = el === ui.core ? state.core : el === ui.width ? state.width : state.start;
       scheduleGenerate();
     });
   });
@@ -727,7 +818,10 @@
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `prime-spiral-${state.grid}-L${state.core}-${state.count}.png`;
+      const what = state.layout === "shape"
+        ? `${state.shape}${state.shape === "rect" ? `-W${state.width}` : ""}-${state.order}`
+        : `L${state.core}`;
+      a.download = `prime-spiral-${state.grid}-${what}-${state.count}.png`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -754,11 +848,15 @@
 
   // ---------- URL hash ----------
   function writeHash() {
-    const p = new URLSearchParams({
+    const p = new URLSearchParams(state.layout === "shape"
+      ? { layout: "shape", shape: state.shape, order: state.order, ...(state.shape === "rect" ? { w: state.width } : {}) }
+      : {});
+    const rest = {
       grid: state.grid, L: state.core, sp: state.spaced ? 1 : 0, dir: state.dir, turn: state.turn,
       n: state.count, start: state.start, color: state.color,
       dot: state.dot, comp: state.composites ? 1 : 0,
-    });
+    };
+    for (const [k, v] of Object.entries(rest)) p.set(k, v);
     history.replaceState(null, "", `#${p}`);
   }
 
@@ -774,6 +872,10 @@
     if (["plain", "twin", "mod4", "mod6", "gap"].includes(p.get("color"))) state.color = p.get("color");
     if (p.has("dot")) state.dot = Math.min(1, Math.max(0.2, Number(p.get("dot")) || 0.9));
     if (p.has("comp")) state.composites = p.get("comp") === "1";
+    state.layout = p.get("layout") === "shape" ? "shape" : "spiral";
+    if (SHAPE_NOTES[p.get("shape")]) state.shape = p.get("shape");
+    if (p.get("order") === "snake" || p.get("order") === "rows") state.order = p.get("order");
+    if (p.has("w")) state.width = clampInt(p.get("w"), 1, 5000, 30);
   }
 
   // ---------- Startup ----------

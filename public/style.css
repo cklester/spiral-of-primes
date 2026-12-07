@@ -14,6 +14,8 @@
 
 * { box-sizing: border-box; }
 
+[hidden] { display: none !important; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -187,6 +189,14 @@ input[type="range"] {
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 
 .under-check { margin-top: -8px; padding-left: 24px; }
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#shapeNote { margin-top: -8px; }
 
 .buttons {
   display: grid;

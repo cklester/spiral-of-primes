@@ -27,6 +27,40 @@
         </div>
       </fieldset>
 
+      <fieldset class="field">
+        <legend>Layout</legend>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="layout" value="spiral" checked><span>Spiral</span></label>
+          <label><input type="radio" name="layout" value="shape"><span>Fill a shape</span></label>
+        </div>
+      </fieldset>
+
+      <div id="shapeControls" class="group" hidden>
+        <label class="field">
+          <span class="label">Shape</span>
+          <select id="shape">
+            <option value="tri">Triangle, from the top</option>
+            <option value="corner">Square, from a corner</option>
+            <option value="rect">Rectangle, W wide</option>
+          </select>
+        </label>
+        <small id="shapeNote"></small>
+
+        <label class="field" id="widthField">
+          <span class="label">Width <em>W</em></span>
+          <input id="width" type="number" min="1" max="5000" value="30">
+        </label>
+
+        <fieldset class="field">
+          <legend>Fill order</legend>
+          <div class="segmented small" role="radiogroup">
+            <label><input type="radio" name="order" value="rows" checked><span title="Every row runs the same way, like typing">&#x2192; Same way</span></label>
+            <label><input type="radio" name="order" value="snake"><span title="Rows alternate direction, back and forth">&#x21C4; Snake</span></label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div id="spiralControls" class="group">
       <label class="field">
         <span class="label">Core length <em>L</em></span>
         <input id="core" type="number" min="1" max="5000" value="1">
@@ -51,6 +85,7 @@
             <label><input type="radio" name="turn" value="cw"><span title="Clockwise">&#x21BB; CW</span></label>
           </div>
         </fieldset>
+      </div>
       </div>
 
       <div class="row">

@@ -27,6 +27,9 @@ Each number along the path gets a dot if it is prime.
 - **Space the arms L apart**: scales the whole spiral by L, leaving L − 1 empty
   rows between neighboring arms.
 - Start direction, clockwise or counterclockwise turning.
+- **Fill a shape** instead of spiraling: a triangle built from the top down, a
+  square built out from a corner in L-shaped layers, or a rectangle W numbers
+  wide. Rows can all run the same way or snake back and forth.
 - Up to 4,000,000 numbers, from any starting number.
 - Color modes: plain, twin primes, primes mod 4, primes mod 6, and the gap to
   the previous prime.
